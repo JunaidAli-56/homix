@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Homix: House Price Predictor</title>
+  <meta name="description" content="Machine-learning house price predictor trained on 2,900+ real home sales, adjusted to any year with the FHFA house price index.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2327272a' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M3 11.5 12 4l9 7.5M6 9.5V20h12V9.5M12 20v-6'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Bagel+Fat+One&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="nav" id="top">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top">Homix</a>
+    <nav aria-label="Main"><a href="#map">Neighborhoods</a><a href="#model">Model</a><a href="#data">Data</a></nav>
+    <a class="nav-cta" href="#predict">Estimate a price</a>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="hero-glow" aria-hidden="true"></div>
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <h1>Know what a house is worth, in any year.</h1>
+      <p class="lead">Homix estimates home values in Ames, Iowa from <span id="yr-min">1986</span> to <span id="yr-max">2036</span>, using a model trained on <span id="n-samples">2,925</span> real sales.</p>
+      <a class="btn" href="#predict">Estimate a price</a>
+    </div>
+    {% include "_house.svg" %}
+  </div>
+</section>
+
+<main class="wrap" id="predict">
+  <div class="grid">
+    <form id="form" class="card form" autocomplete="off">
+      <div class="card-head">
+        <h2>Property details</h2>
+        <div class="toggle" role="group" aria-label="Area unit">
+          <button type="button" data-unit="sqft" class="on">ft²</button>
+          <button type="button" data-unit="m2">m²</button>
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>Area &amp; year</legend>
+        <label class="field span2"><span>Living area <output id="o-area"></output></span>
+          <input type="range" id="area" min="300" max="4000" step="10" value="1500">
+        </label>
+        <label class="field"><span>Lot size <span class="unit-l">ft²</span></span>
+          <input type="number" id="lot" min="1000" max="100000" step="100" value="9500">
+        </label>
+        <label class="field"><span>Basement <span class="unit-l">ft²</span></span>
+          <input type="number" id="bsmt" min="0" max="4000" step="10" value="1000">
+        </label>
+        <label class="field">Year built
+          <input type="number" id="built" min="1872" max="2036" value="1995">
+        </label>
+        <label class="field"><span>Last remodel <small>(optional)</small></span>
+          <input type="number" id="remod" min="1872" max="2036" placeholder="same as built">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Location &amp; type</legend>
+        <label class="field span2">Neighborhood
+          <select id="nb"></select>
+        </label>
+        <label class="field span2">Building type
+          <select id="bldg"></select>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Rooms &amp; features</legend>
+        <label class="field">Bedrooms <input type="number" id="beds" min="0" max="8" value="3"></label>
+        <label class="field">Full baths <input type="number" id="fbath" min="0" max="4" value="2"></label>
+        <label class="field">Half baths <input type="number" id="hbath" min="0" max="2" value="0"></label>
+        <label class="field">Garage (cars) <input type="number" id="garage" min="0" max="4" value="2"></label>
+        <label class="field">Fireplaces <input type="number" id="fire" min="0" max="3" value="0"></label>
+        <label class="field check"><input type="checkbox" id="air" checked> Central air</label>
+        <label class="field span2"><span>Overall quality <output id="o-qual"></output></span>
+          <input type="range" id="qual" min="1" max="10" value="6">
+        </label>
+        <label class="field span2"><span>Kitchen quality <output id="o-kit"></output></span>
+          <input type="range" id="kit" min="1" max="5" value="3">
+        </label>
+      </fieldset>
+    </form>
+
+    <section class="card result" aria-live="polite">
+      <div class="year-pick">
+        <label for="year">Value in year</label>
+        <div class="year-row">
+          <input type="range" id="year" min="1986" max="2036" value="2026">
+          <output id="o-year">2026</output>
+        </div>
+        <div class="year-ticks"><span id="t-min">1986</span><span class="tick-now">today</span><span id="t-max">2036</span></div>
+      </div>
+
+      <div class="price-box">
+        <p class="label" id="price-label">Estimated value</p>
+        <p class="price" id="price">—</p>
+        <p class="range" id="range">&nbsp;</p>
+        <div class="chips">
+          <span class="chip" id="ppsf">—</span>
+          <span class="chip" id="badge"></span>
+        </div>
+        <p class="warn" id="warn" hidden></p>
+      </div>
+
+      <div class="chart-wrap">
+        <div class="chart-head"><h3>Value over time</h3>
+          <span class="legend"><i class="l-real"></i>index data <i class="l-proj"></i>projection</span></div>
+        <div class="chart-box"><canvas id="timeline"></canvas></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card section" id="map">
+    <div class="section-head">
+      <div><h2>Neighborhoods</h2>
+        <p>Circle size = number of sales, darker = higher median price in today’s dollars. Click one to use it.</p></div>
+    </div>
+    <div class="map-grid">
+      <div id="leaflet"></div>
+      <ol class="nb-list" id="nb-list"></ol>
+    </div>
+  </section>
+
+  <section class="section" id="model">
+    <div class="section-head plain">
+      <div><h2>How the model performs</h2>
+        <p>Three models were compared with 5-fold cross-validation. The winner is used above.</p></div>
+    </div>
+    <div class="grid3">
+      <div class="card"><h3>Model comparison</h3><table class="tbl" id="cv-table"></table></div>
+      <div class="card"><h3>Predicted vs actual <small>(20% hold-out)</small></h3><div class="key"><span><i style="background:#2563eb"></i>One sale</span><span><i class="line" style="background:#ea580c"></i>Perfect prediction</span></div><canvas id="scatter" height="260"></canvas></div>
+      <div class="card"><h3>What drives the price</h3><div class="key" id="importance-key"></div><canvas id="importance" height="260"></canvas></div>
+    </div>
+  </section>
+
+  <section class="card section" id="data">
+    <h2>Data &amp; method</h2>
+    <div class="method">
+      <div><span class="step">1</span><h4>Real sales</h4>
+        <p><a href="https://www.openml.org/d/43926" target="_blank" rel="noopener">Ames Housing dataset</a> (De Cock, 2011): 2,930 home sales recorded by the Ames, Iowa assessor's office, 2006–2010, with 80 attributes each.</p></div>
+      <div><span class="step">2</span><h4>Price index</h4>
+        <p><a href="https://www.fhfa.gov/data/hpi/datasets" target="_blank" rel="noopener">FHFA all-transactions House Price Index</a> for the Ames metro area (1986–today). Every sale is converted to 2010 dollars before training.</p></div>
+      <div><span class="step">3</span><h4>Model</h4>
+        <p>Gradient-boosted trees on log-price with 15 features. Outliers over 4,000 ft² removed as the dataset author recommends.</p></div>
+      <div><span class="step">4</span><h4>Any year</h4>
+        <p>The 2010 value is scaled by the index for the year you pick. After <span id="last-yr">2026</span> it is projected at the last decade's average growth of <b id="growth">—</b>/yr.</p></div>
+    </div>
+    <p class="fine">Estimates are for learning and demonstration — not an appraisal. Values reflect the Ames, Iowa market.</p>
+  </section>
+</main>
+
+<footer class="foot"><div class="wrap">Built with Python · scikit-learn · Flask · Chart.js · Leaflet</div></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
